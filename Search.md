@@ -2,12 +2,12 @@ A basic chess engine finds the best move in a position by recursively looking at
 
 In the ideal case, every leaf node of an engine’s search tree would be a terminal node, corresponding to a win, loss, or draw. The Shannon number, 10^120, is a conservative bound on the necessary size of the search tree from the start of the game needed in order to have all leaf nodes be terminal. This number far exceeds the number of atoms in the universe. Thus, the majority of nodes in the search tree are not terminal and must be handled via a static evaluation function. This function converts the board to an integer value, where a positive value indicates an advantage for the side to move. Thus after looking at all the moves a certain distance away from the root position, we can give all the non-terminal nodes their static evaluation as their score. Note in this case the mate score must be very large, so as to not confuse it with a static score.
 
-# Negamax Search Algorithm
+# Negamax Search
 
 This basic type of search can be implemented using the Negamax algorithm. Since one side's advantage is the other side's disadvantage, we can simply negate the score from the child's move to get its score from the opposite perspective.
 
 ```go
-func (position *Position) Negamax(depth, plys int) (move.Move, eval.Eval) {
+func (position *Position) Negamax(depth, plys int, pv *[]move.Move) eval.Eval {
     switch {
     // terminal node checks
     case position.IsMate():
@@ -33,18 +33,23 @@ func (position *Position) Negamax(depth, plys int) (move.Move, eval.Eval) {
 
     // move search loop
     for _, move := range moves {
+        var childPV []move.Move
+
         position.MakeMove(move)
         // recursively do a negamax search with
         // a shorter depth. The score is negated
         // to change its perspective from the
         // opponent to the side to move
-        score := -position.Negamax(depth-1, plys+1)
+        score := -position.Negamax(depth-1, plys+1, &childPV)
         position.UnmakeMove()
 
         if score > bestEval {
             // better move found
             bestMove = move
             bestEval = score
+
+            // update pv
+            *pv = append([]move.Move{bestMove}, childPV...)
         }
     }
     return bestMove, bestScore
@@ -62,7 +67,15 @@ Note that the same technique cannot be applied to perform alpha cutoffs since th
 
 Adding Alpha-Beta pruning in our Negamax can be achieved simply:
 ```go
-func (position *Position) Negamax(depth, plys int, alpha, beta eval.Eval) (move.Move, eval.Eval) {
+func (position *Position) Negamax(depth, plys int, alpha, beta eval.Eval, pv *[]move.Move) move.Move {
+
+// ...snip...
+
+// maximizing player becomes minimising player and
+// minimizing player becomes maximizing player
+// so alpha = beta and beta = alpha, which are negated
+// since the perspective is changing
+score := -position.Negamax(depth-1, plys+1, -beta, -alpha, &childPV)
 
 // ...snip...
 
@@ -74,6 +87,10 @@ if score > bestEval {
     // try to update bounds
     if score > alpha {
         alpha = score
+
+        // update pv
+        *pv = append([]move.Move{bestMove}, childPV...)
+
         if score >= beta {
             break // beta cutoff
         }
@@ -81,4 +98,13 @@ if score > bestEval {
 }
 
 // ...snip...
+```
+The root call to an Alpha-Beta Negamax Search should be:
+```go
+position.Negamax(
+    depth, // search depth
+    0, // 0 plys from root since this is root
+    -eval.Inf, eval.Inf, // assume the worst for max player
+    &pv, // principal variation variable
+)
 ```
